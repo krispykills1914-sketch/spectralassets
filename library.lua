@@ -1,10 +1,5 @@
 --!strict
--- library.lua: single-file UI library.
--- Re-executing destroys the previous window and runs the newest one.
 
---==============================================================================
--- LIBRARY
---==============================================================================
 
 type Tab = {
 	Name: string,
@@ -16,8 +11,8 @@ type Tab = {
 	Button: TextButton,
 	Label: TextLabel,
 	Page: CanvasGroup,
-	Container: ScrollingFrame,
-	Columns: { [string]: Frame },
+	Container: Frame,
+	Columns: { [string]: ScrollingFrame },
 	Groupboxes: { Groupbox },
 }
 
@@ -41,10 +36,19 @@ do
 	local Env = (getgenv and getgenv()) or _G
 	local EnvKey = "__LibraryUI"
 
-	local Players = game:GetService("Players")
-	local UserInputService = game:GetService("UserInputService")
-	local TweenService = game:GetService("TweenService")
-	local HttpService = game:GetService("HttpService")
+	local cloneref = cloneref or function(Object: any): any
+		return Object
+	end
+
+	local function Service(ClassName: string): any
+		return cloneref(game:GetService(ClassName))
+	end
+
+	local Players = Service("Players")
+	local UserInputService = Service("UserInputService")
+	local TweenService = Service("TweenService")
+	local HttpService = Service("HttpService")
+	local RunService = Service("RunService")
 
 	local FontFamily = "rbxasset://fonts/families/GothamSSm.json"
 	local Fonts = {
@@ -81,13 +85,11 @@ do
 	local ResizeTween = TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
 	local SlideTween = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
-	-- workspace folders + downloaded assets (cached on disk after the first run)
 	local Folder = "spectralscripts"
 	local AssetFolder = Folder .. "/assets"
 	local GameFolder = Folder .. "/games"
 	local AssetBase = "https://raw.githubusercontent.com/krispykills1914-sketch/spectralassets/main/assets/"
 
-	-- every image lives in the repo's assets/ folder; downloaded once into AssetFolder
 	local Assets: { [string]: string } = {
 		SpectralLogo = "logo_white.png",
 		Gear = "gear.png",
@@ -151,17 +153,12 @@ do
 		return Players.LocalPlayer:WaitForChild("PlayerGui")
 	end
 
-	-- only one settings popup is open at a time; Close is set while one is open
 	local ActivePopup: { Close: (() -> ())? } = { Close = nil }
 
-	-- the open dropdown list (if any); popups treat clicks inside it as "inside"
 	local ActiveList: { Close: (() -> ())?, Frame: GuiObject? } = { Close = nil, Frame = nil }
 
-	-- the window being built; elements register long-lived connections on it
 	local Current: { Window: any } = { Window = nil }
 
-	-- config flags: every element registers a key with Save/Load so configs can
-	-- serialise the whole menu. Key = "<groupbox>.<element>" (made unique if needed)
 	local function Register(Owner: any, Name: string, Save: () -> any, Load: (any) -> ())
 		local Window = Current.Window
 		if not Window or (Owner and Owner.NoSave) then
@@ -199,8 +196,6 @@ do
 		TweenService:Create(Object, Info, Goal):Play()
 	end
 
-	-- faint top-lit outline used by every panel
-	-- soft glossy glare over the top half of a pill/element
 	local function Glare(Parent: GuiObject, Strength: number?, Radius: UDim?): Frame
 		local Base = Strength or 0.7
 		local Object: Frame = Make("Frame", {
@@ -243,7 +238,6 @@ do
 		return Stroke
 	end
 
-	-- shared "container" look: rounded, soft top sheen, edge highlight
 	local function PanelStyle(Object: GuiObject, Radius: number)
 		Make("UICorner", { CornerRadius = UDim.new(0, Radius), Parent = Object })
 		Make("UIGradient", {
@@ -254,7 +248,6 @@ do
 		EdgeHighlight(Object, 0.92)
 	end
 
-	-- text that scrolls left when it overflows, then fades back to the start
 	local function ScrollingText(Parent: Instance, Props: { [string]: any }): TextLabel
 		local Clip: Frame = Make("Frame", {
 			Name = Props.Name,
@@ -278,7 +271,7 @@ do
 		})
 
 		task.spawn(function()
-			local Speed = 30 -- pixels per second
+			local Speed = 30
 			local FadeInfo = TweenInfo.new(0.35, Enum.EasingStyle.Sine)
 
 			while Clip.Parent do
@@ -307,7 +300,6 @@ do
 		return Label
 	end
 
-	-- chrome card: rounded, brighter edge, brushed sheen with a highlight band that slowly sweeps across
 	local function ChromeCard(Name: string, Parent: Instance, Props: { [string]: any }): Frame
 		local Card: Frame = Make("Frame", {
 			Name = Name,
@@ -365,7 +357,6 @@ do
 
 
 	function Library.new(Title: string)
-		-- tear down any previous run
 		local Previous = Env[EnvKey]
 		if Previous and Previous.Destroy then
 			pcall(Previous.Destroy, Previous)
@@ -385,17 +376,14 @@ do
 			IgnoreGuiInset = true,
 		})
 
-		-- holder moves window + shadow together
 		local Holder: Frame = Make("Frame", {
 			Name = "Holder",
 			Size = UDim2.fromOffset(Layout.Size.X, Layout.Size.Y),
-			-- anchored top-left (but centred on screen) so resizing only ever moves the bottom/right edges
 			Position = UDim2.new(0.5, -Layout.Size.X / 2, 0.5, -Layout.Size.Y / 2),
 			BackgroundTransparency = 1,
 			Parent = Gui,
 		})
 
-		-- soft shadow: many thin layers with an eased falloff
 		local ShadowLayers = 20
 		local ShadowSize = 24
 		for Index = 1, ShadowLayers do
@@ -427,7 +415,6 @@ do
 		})
 		Make("UICorner", { CornerRadius = UDim.new(0, Layout.Radius), Parent = Frame })
 
-		-- clean diagonal glare
 		Make("UIGradient", {
 			Rotation = 55,
 			Color = ColorSequence.new({
@@ -438,7 +425,6 @@ do
 			Parent = Frame,
 		})
 
-		-- containers
 		local Gap = Layout.Gap
 		local BodyY = Gap * 2 + Layout.TopBarHeight
 
@@ -450,8 +436,6 @@ do
 			UDim2.fromOffset(Gap * 2 + Layout.SidebarWidth, Gap),
 			UDim2.new(1, -(Gap * 3 + Layout.SidebarWidth), 0, Layout.TopBarHeight))
 
-		-- body panels use fixed sizes so they never squash or re-layout while the
-		-- window resizes; the window simply clips over them
 		local BodyHeight = Layout.Size.Y - (BodyY + Gap)
 
 		local Sidebar = Panel("Sidebar", Frame,
@@ -462,7 +446,6 @@ do
 			UDim2.fromOffset(Gap * 2 + Layout.SidebarWidth, BodyY),
 			UDim2.fromOffset(Layout.Size.X - (Gap * 3 + Layout.SidebarWidth), BodyHeight))
 
-		-- top bar: active page title on the left, minimize on the right
 		local PageTitle: TextLabel = Make("TextLabel", {
 			Name = "PageTitle",
 			BackgroundTransparency = 1,
@@ -502,7 +485,6 @@ do
 		})
 		Make("UICorner", { CornerRadius = UDim.new(1, 0), Parent = MinimizeIcon })
 
-		-- vertical bar grows in to turn the line into a "+" while minimized
 		local MinimizeIconBar: Frame = Make("Frame", {
 			Name = "IconBar",
 			AnchorPoint = Vector2.new(0.5, 0.5),
@@ -525,8 +507,6 @@ do
 			Tween(MinimizeIconBar, FastTween, { BackgroundColor3 = Colors.SubText })
 		end)
 
-		-- minimize collapses to the header + a short top bar holding only the button.
-		-- the window's top-left corner stays put while it resizes.
 		local Minimized = false
 		local ButtonArea = 36
 		local CollapsedSize = Vector2.new(
@@ -537,7 +517,6 @@ do
 		Minimize.Activated:Connect(function()
 			Minimized = not Minimized
 
-			-- body panels are hidden while minimized (shown again before expanding)
 			if not Minimized then
 				Sidebar.Visible = true
 				Content.Visible = true
@@ -580,7 +559,6 @@ do
 			Parent = TitleCard,
 		})
 
-		-- sidebar: sliding selector sits behind the tab list
 		local Pad = Layout.SidebarPadding
 		local ProfileHeight = 44
 		Make("UIPadding", {
@@ -615,7 +593,6 @@ do
 			Parent = TabList,
 		})
 
-		-- profile card pinned to the bottom of the sidebar
 		local LocalPlayer = Players.LocalPlayer
 
 		local Profile = ChromeCard("Profile", Sidebar, {
@@ -637,7 +614,6 @@ do
 		})
 		Make("UICorner", { CornerRadius = UDim.new(1, 0), Parent = Avatar })
 
-		-- chrome ring around the avatar
 		local Ring = Make("UIStroke", {
 			Color = Color3.new(1, 1, 1),
 			Thickness = 1.5,
@@ -689,10 +665,7 @@ do
 			end
 		end)
 
-		-- dragging (anywhere on the window except buttons)
-		-- smooth dragging: input sets a target, the window eases toward it each frame
-		local RunService = game:GetService("RunService")
-		local DragSmoothing = 22 -- higher = snappier
+		local DragSmoothing = 22
 		local Dragging = false
 		local DragStart = Vector2.zero
 		local StartPosition = Holder.Position
@@ -747,10 +720,6 @@ do
 			end
 		end))
 
-		-- show/hide animation: everything fades while sliding a few pixels (no scaling,
-		-- so text never re-rounds its size mid-animation).
-		-- children move into a temporary CanvasGroup (padded so the shadow isn't clipped)
-		-- for the fade, then move back so the window renders crisply without a canvas.
 		local IntroPadding = 40
 		local HiddenOffset = 8
 		local FadeInfo = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
@@ -785,7 +754,6 @@ do
 			FadeToken += 1
 			local Token = FadeToken
 
-			-- interrupting a running fade: start from its current transparency and offset
 			local StartTransparency = if Show then 1 else 0
 			local StartOffset = if Show then HiddenOffset else 0
 			if ActiveFader then
@@ -838,7 +806,6 @@ do
 			Fade:Play()
 		end
 
-		-- Right Control toggles the window
 		table.insert(self.Connections, UserInputService.InputBegan:Connect(function(Input: InputObject, Processed: boolean)
 			if Input.KeyCode == Enum.KeyCode.RightControl and not UserInputService:GetFocusedTextBox() then
 				SetVisible(not Visible)
@@ -875,8 +842,6 @@ do
 	local TabIconSize = 18
 	local GlowInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-	-- Glow: 1 = hidden, lower = brighter halo behind the icon.
-	-- Active: only the selected tab's text gets the (much subtler) sheen + glow.
 	local function TintTab(Tab: Tab, Color: Color3, Glow: number?, Active: boolean?)
 		Tween(Tab.Label, FastTween, { TextColor3 = Color })
 		if Active ~= nil then
@@ -898,7 +863,6 @@ do
 		end
 		self.ActiveTab = Tab
 
-		-- slide the selector (snap on first selection)
 		if Previous then
 			Tween(self.Selector, SlideTween, { Position = SelectorOffset(Tab.Index) })
 		else
@@ -906,7 +870,6 @@ do
 			self.Selector.Visible = true
 		end
 
-		-- top bar title: quick fade + slide to the new name
 		local PageTitle: TextLabel = self.PageTitle
 		if Previous then
 			local FadeOut = TweenService:Create(PageTitle, FastTween, { TextTransparency = 1 })
@@ -923,13 +886,11 @@ do
 			PageTitle.Text = Tab.Name
 		end
 
-		-- labels
 		if Previous then
 			TintTab(Previous, Colors.SubText, 1, false)
 		end
 		TintTab(Tab, Colors.Text, 0.72, true)
 
-		-- pages: old fades out, new slides up and fades in from the direction of travel
 		if Previous then
 			local OldPage = Previous.Page
 			Tween(OldPage, FastTween, { GroupTransparency = 1 })
@@ -951,7 +912,6 @@ do
 	local ColumnGap = 8
 	local GroupboxHeaderHeight = 28
 
-	local RunService = game:GetService("RunService")
 	local CreatePopup: (Title: string, Anchor: GuiObject) -> any
 	local MakeSwatch: (Parent: Instance) -> (ImageButton, Frame)
 	local AttachColorPicker: (ImageButton, Frame, string, Color3?, ((Color3, number) -> ())?, number?) -> any
@@ -991,13 +951,11 @@ do
 	local KnobSize = 10
 	local KnobInset = (SwitchSize.Y - KnobSize) / 2
 
-	-- simple, even easing for elements
 	local ToggleTween = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	local ToggleColorTween = ToggleTween
 	local SliderHeight = 6
 	local SliderTween = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-	-- Groupbox:Toggle("Name", Default?, Callback?) -> toggle with :Set(Value)
 	function GroupboxMethods.Toggle(self: Groupbox, Name: string, Default: boolean?, Callback: ((boolean) -> ())?): Toggle
 		self.Elements += 1
 
@@ -1024,7 +982,6 @@ do
 			Parent = Row,
 		})
 
-		-- switch track: dark when off, chrome-white when on
 		local Track: Frame = Make("Frame", {
 			Name = "Switch",
 			AnchorPoint = Vector2.new(1, 0.5),
@@ -1046,7 +1003,7 @@ do
 		local Knob: Frame = Make("Frame", {
 			Name = "Knob",
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			ZIndex = 3, -- above the track glare
+			ZIndex = 3,
 			Position = UDim2.new(0, KnobInset + KnobSize / 2, 0.5, 0),
 			Size = UDim2.fromOffset(KnobSize, KnobSize),
 			BackgroundColor3 = Colors.SubText,
@@ -1101,10 +1058,6 @@ do
 			end
 		end)
 
-		-- Toggle:Settings() -> adds a gear left of the switch and returns a popup panel
-		-- that holds its own elements (:Toggle, :Slider, ...)
-		-- extras that sit left of the switch, laid out right-to-left:
-		-- settings gear (closest), then keybind, then colour swatches
 		local Accessories: { { Object: GuiObject, Priority: number, Order: number } } = {}
 		local PickerCount = 0
 
@@ -1126,8 +1079,6 @@ do
 			Label.Size = UDim2.new(1, -(X + 2), 1, 0)
 		end
 
-		-- Toggle:Keybind({ Default, Mode }?, Callback?) -> keyboard icon left of the gear;
-		-- the keybind drives this toggle (hold / toggle / always)
 		local RowKeybind = nil
 		function Toggle.Keybind(this: Toggle, Config: KeybindOptions?, KeybindCallback: ((boolean) -> ())?)
 			if RowKeybind then
@@ -1144,7 +1095,6 @@ do
 			return RowKeybind
 		end
 
-		-- Toggle:ColorPicker(Default?, Callback?, DefaultAlpha?) -> picker; up to 3 per toggle
 		function Toggle.ColorPicker(
 			this: Toggle,
 			Default: Color3?,
@@ -1214,9 +1164,6 @@ do
 	end
 
 
-	-- settings popup: a small panel anchored under its gear button. it reveals by
-	-- growing its clip height (no scaling, so text stays crisp), follows the window
-	-- while open, and closes on an outside click or when another popup opens.
 	CreatePopup = function(Title: string, Anchor: GuiObject)
 		local ScreenGui = Anchor:FindFirstAncestorOfClass("ScreenGui") :: ScreenGui
 
@@ -1300,9 +1247,7 @@ do
 		local Follow: RBXScriptConnection? = nil
 		local Outside: RBXScriptConnection? = nil
 
-		-- keep the popup under its gear, right edges aligned
 		local function Place()
-			-- convert to this ScreenGui's space (it ignores the top-bar inset)
 			local Position = Anchor.AbsolutePosition - ScreenGui.AbsolutePosition
 			local Size = Anchor.AbsoluteSize
 			Clip.Position = UDim2.fromOffset(
@@ -1372,7 +1317,6 @@ do
 			end
 		end
 
-		-- grow/shrink with its contents while open
 		Panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 			if Popup.IsOpen then
 				Clip.Size = UDim2.fromOffset(PopupWidth, Panel.AbsoluteSize.Y)
@@ -1382,7 +1326,6 @@ do
 		return Popup
 	end
 
-	-- chrome surface used by buttons, dropdown fields and dropdown lists (no outline)
 	local function ChromeSurface(Object: GuiObject)
 		Make("UICorner", { CornerRadius = UDim.new(0, Layout.TabRadius), Parent = Object })
 		Make("UIGradient", {
@@ -1392,12 +1335,10 @@ do
 		})
 	end
 
-	-- flat rounded surface (no gradient), used by dropdowns and overlays
 	local function FlatSurface(Object: GuiObject)
 		Make("UICorner", { CornerRadius = UDim.new(0, Layout.TabRadius), Parent = Object })
 	end
 
-	-- chrome sheen on text/icons
 	local function ChromeText(Object: GuiObject)
 		Make("UIGradient", {
 			Rotation = 90,
@@ -1409,9 +1350,125 @@ do
 	local DropdownItemHeight = 24
 	local DropdownMaxItems = 6
 
-	-- dropdown list overlay: opens under Anchor at its width, unrolls like popups,
-	-- follows the window, closes on pick / outside click / when another list opens
-	-- IsSelected(Option) decides the bold/white state; Multi keeps the list open on pick
+	local PageScrolls: { ScrollingFrame } = {}
+
+	local function RegisterPageScroll(Frame: ScrollingFrame)
+		table.insert(PageScrolls, Frame)
+		Frame.Destroying:Connect(function()
+			local Index = table.find(PageScrolls, Frame)
+			if Index then
+				table.remove(PageScrolls, Index)
+			end
+		end)
+	end
+
+	local function Overlaps(Frame: GuiObject, Point: Vector2): boolean
+		local Position = Frame.AbsolutePosition
+		local Size = Frame.AbsoluteSize
+		return Point.X >= Position.X and Point.X <= Position.X + Size.X
+			and Point.Y >= Position.Y and Point.Y <= Position.Y + Size.Y
+	end
+
+	local function CanScroll(Frame: ScrollingFrame): boolean
+		return Frame.AbsoluteCanvasSize.Y > Frame.AbsoluteWindowSize.Y + 1
+	end
+
+	local function OnScreen(Object: GuiObject): boolean
+		if not Object.Visible or Object.AbsoluteSize.X <= 0 or Object.AbsoluteSize.Y <= 0 then
+			return false
+		end
+		local Parent = Object.Parent
+		while Parent do
+			if Parent:IsA("ScreenGui") then
+				return Parent.Enabled
+			end
+			if Parent:IsA("GuiObject") and not Parent.Visible then
+				return false
+			end
+			Parent = Parent.Parent
+		end
+		return true
+	end
+
+	local function PreferInnerScroll(Inner: ScrollingFrame, Always: boolean?)
+		local Locked: { ScrollingFrame } = {}
+		local Inside = false
+		local Watch: RBXScriptConnection? = nil
+
+		local function Unlock()
+			for _, Frame in Locked do
+				if Frame.Parent then
+					Frame.ScrollingEnabled = true
+				end
+			end
+			table.clear(Locked)
+		end
+
+		local function Lock()
+			Unlock()
+			local Mouse = UserInputService:GetMouseLocation()
+			local Parent = Inner.Parent
+			while Parent do
+				if Parent:IsA("ScrollingFrame") then
+					Parent.ScrollingEnabled = false
+					table.insert(Locked, Parent)
+				end
+				Parent = Parent.Parent
+			end
+			for _, Frame in PageScrolls do
+				if Frame ~= Inner and Frame.Parent and Frame.ScrollingEnabled and OnScreen(Frame) and Overlaps(Frame, Mouse) then
+					Frame.ScrollingEnabled = false
+					table.insert(Locked, Frame)
+				end
+			end
+		end
+
+		local function Sync()
+			if not Inside or not Inner.Parent or not OnScreen(Inner) then
+				return
+			end
+			if Always or CanScroll(Inner) then
+				Lock()
+				Inner.ScrollingEnabled = true
+			else
+				Unlock()
+				Inner.ScrollingEnabled = false
+			end
+		end
+
+		Inner.MouseEnter:Connect(function()
+			Inside = true
+			Sync()
+			if Watch then
+				Watch:Disconnect()
+			end
+			Watch = Inner:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(Sync)
+		end)
+		local function Leave()
+			Inside = false
+			if Watch then
+				Watch:Disconnect()
+				Watch = nil
+			end
+			if Inner.Parent then
+				Inner.ScrollingEnabled = true
+			end
+			Unlock()
+		end
+		Inner.MouseLeave:Connect(Leave)
+		Inner.Destroying:Connect(Leave)
+
+		task.defer(function()
+			if Inner.Parent and OnScreen(Inner) and Overlaps(Inner, UserInputService:GetMouseLocation()) then
+				Inside = true
+				Sync()
+				if not Watch then
+					Watch = Inner:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(Sync)
+				end
+			end
+		end)
+	end
+
 	local function OpenList(Anchor: GuiObject, Options: { string }, IsSelected: (string) -> boolean, OnPick: (string) -> (), Multi: boolean?)
 		if ActiveList.Close then
 			ActiveList.Close()
@@ -1450,6 +1507,7 @@ do
 			Parent = Panel,
 		})
 		Make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = List })
+		PreferInnerScroll(List, true)
 
 		local Closed = false
 		local Follow: RBXScriptConnection
@@ -1504,7 +1562,6 @@ do
 				ZIndex = 83,
 				Parent = Item,
 			})
-			-- selection is shown by bold white text only; hover just brightens the text
 			Item.MouseEnter:Connect(function()
 				Tween(ItemLabel, ElementTween, { TextColor3 = Colors.Text })
 			end)
@@ -1546,12 +1603,11 @@ do
 
 	type DropdownOptions = {
 		Options: { string },
-		Default: any?, -- string, or { string } when Multi
+		Default: any?,
 		Multi: boolean?,
 		NoSave: boolean?,
 	}
 
-	-- Groupbox:Dropdown("Name", { Options = {...}, Default? }, Callback?) -> dropdown with :Set(Value)
 	function GroupboxMethods.Dropdown(self: Groupbox, Name: string, Config: DropdownOptions, Callback: ((string) -> ())?)
 		self.Elements += 1
 		local Options = Config.Options
@@ -1626,7 +1682,6 @@ do
 
 		local function Render()
 			if Multi then
-				-- keep the option order, not the pick order
 				local Picked = {}
 				for _, Option in Options do
 					if table.find(Dropdown.Value, Option) then
@@ -1640,7 +1695,6 @@ do
 			end
 		end
 
-		-- single: Set("Head"); multi: Set({ "Head", "Torso" })
 		function Dropdown.Set(this, Value: any)
 			if Multi then
 				local Clean = {}
@@ -1662,7 +1716,6 @@ do
 			end
 		end
 
-		-- replace the option list (keeps whatever is still valid)
 		function Dropdown.SetOptions(this, NewOptions: { string })
 			Options = NewOptions
 			if Multi then
@@ -1722,7 +1775,6 @@ do
 			local ThisClose
 			ThisClose = OpenList(Field, Options, IsSelected, Pick, Multi)
 			CloseList = ThisClose
-			-- reset the chevron whenever this list closes (pick, outside click, another list)
 			task.spawn(function()
 				while ActiveList.Close == ThisClose do
 					task.wait()
@@ -1742,8 +1794,6 @@ do
 		NoSave: boolean?,
 	}
 
-	-- Groupbox:Textbox("Name", { Default?, Placeholder? }, Callback?) -> text field with :Set(Text)
-	-- the callback fires when focus is lost (Enter or click away)
 	function GroupboxMethods.Textbox(self: Groupbox, Name: string, Config: TextboxOptions?, Callback: ((string) -> ())?)
 		local Options = Config or {}
 		self.Elements += 1
@@ -1840,8 +1890,6 @@ do
 		Empty: string?,
 	}
 
-	-- Groupbox:List({ Options?, Height?, Empty? }, Callback?) -> selectable list with
-	-- :SetOptions(Options) and :Set(Option?); never saved to configs
 	function GroupboxMethods.List(self: Groupbox, Config: ListOptions?, Callback: ((string?) -> ())?)
 		local Options = Config or {}
 		self.Elements += 1
@@ -1865,9 +1913,13 @@ do
 			CanvasSize = UDim2.new(),
 			ScrollBarThickness = 2,
 			ScrollBarImageColor3 = Colors.SubText,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			ElasticBehavior = Enum.ElasticBehavior.Never,
+			Active = true,
 			ZIndex = 3,
 			Parent = Holder,
 		})
+		PreferInnerScroll(Scroll)
 		Make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = Scroll })
 		local EmptyLabel: TextLabel = Make("TextLabel", {
 			Name = "Empty",
@@ -1951,7 +2003,6 @@ do
 				end)
 			end
 
-			-- keep the selection if it still exists
 			if List.Value and not table.find(NewOptions, List.Value) then
 				List.Value = nil
 			end
@@ -1982,7 +2033,6 @@ do
 		return Short[Key.Name] or Key.Name
 	end
 
-	-- plain keyboard icon button (same treatment as the settings gear)
 	KeybindIcon = function(Parent: Instance): ImageButton
 		local Icon: ImageButton = Make("ImageButton", {
 			Name = "Keybind",
@@ -1997,8 +2047,6 @@ do
 		return Icon
 	end
 
-	-- wires a keybind to an icon: popup with a key field + mode dropdown, input handling,
-	-- and registration in the window's keybind list
 	AttachKeybind = function(Icon: ImageButton, Name: string, Config: KeybindOptions?, Callback: ((boolean) -> ())?)
 		local Options = Config or {}
 		local Window = Current.Window
@@ -2032,7 +2080,6 @@ do
 			end
 		end
 
-		-- popup: key field + mode dropdown
 		local Popup = CreatePopup(Name, Icon)
 
 		local KeyRow: Frame = Make("Frame", {
@@ -2087,7 +2134,6 @@ do
 			end
 			Listening = true
 			RenderField()
-			-- wait for the click that started listening to finish before capturing
 			task.defer(function()
 				local Capture
 				Capture = UserInputService.InputBegan:Connect(function(Input: InputObject)
@@ -2095,9 +2141,9 @@ do
 					local Key: EnumItem? = nil
 					if Type == Enum.UserInputType.Keyboard then
 						if Input.KeyCode == Enum.KeyCode.Escape then
-							Key = Keybind.Key -- cancel
+							Key = Keybind.Key
 						elseif Input.KeyCode == Enum.KeyCode.Backspace or Input.KeyCode == Enum.KeyCode.Delete then
-							Key = nil -- clear
+							Key = nil
 						else
 							Key = Input.KeyCode
 						end
@@ -2115,7 +2161,7 @@ do
 			end)
 		end)
 
-		Popup.NoSave = true -- saved through the keybind flag instead
+		Popup.NoSave = true
 		local ModeDropdown = Popup:Dropdown("Mode", { Options = KeybindModes, Default = Keybind.Mode }, function(Mode: string)
 			Keybind.Mode = Mode
 			Notify()
@@ -2137,7 +2183,6 @@ do
 			Popup:SetOpen(not Popup.IsOpen)
 		end)
 
-		-- input handling
 		local function Matches(Input: InputObject): boolean
 			local Key = Keybind.Key
 			if not Key then
@@ -2213,8 +2258,6 @@ do
 		return Keybind
 	end
 
-	-- Groupbox:Keybind("Name", { Default = Enum.KeyCode.X, Mode = "Hold" | "Toggle" | "Always" }, Callback?)
-	-- standalone row: name, current key, keyboard icon in the switch position
 	function GroupboxMethods.Keybind(self: Groupbox, Name: string, Config: KeybindOptions?, Callback: ((boolean) -> ())?)
 		self.Elements += 1
 
@@ -2266,7 +2309,6 @@ do
 		return Keybind
 	end
 
-	-- Groupbox:Button("Name", Callback?) -> chrome button (no outline)
 	function GroupboxMethods.Button(self: Groupbox, Name: string, Callback: (() -> ())?)
 		self.Elements += 1
 
@@ -2282,7 +2324,6 @@ do
 		})
 		Make("UICorner", { CornerRadius = UDim.new(0, Layout.TabRadius), Parent = Button })
 
-		-- separate label so the button's gradient and flash never tint or hide the text
 		local Label: TextLabel = Make("TextLabel", {
 			Name = "Label",
 			BackgroundTransparency = 1,
@@ -2296,7 +2337,6 @@ do
 			Parent = Button,
 		})
 
-		-- clean chrome: a single soft fade from a lit top edge to a slightly deeper bottom
 		Make("UIGradient", {
 			Rotation = 90,
 			Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(205, 205, 212)),
@@ -2321,7 +2361,6 @@ do
 			end
 		end)
 
-		-- click: flash the accent colour, then ease back
 		Button.Activated:Connect(function()
 			FlashToken += 1
 			local Token = FlashToken
@@ -2346,7 +2385,6 @@ do
 		return { Name = Name, Instance = Button }
 	end
 
-	-- drag helper: calls OnMove with the pointer position as 0..1 inside Area while held
 	local function DragArea(Area: GuiButton, OnMove: (Vector2) -> ())
 		Area.InputBegan:Connect(function(Input: InputObject)
 			local Type = Input.UserInputType
@@ -2380,7 +2418,6 @@ do
 		Make("UICorner", { CornerRadius = UDim.new(0, Radius), Parent = Parent })
 	end
 
-	-- swatch pill (same size/shape as a toggle switch) with a checker backdrop for alpha
 	MakeSwatch = function(Parent: Instance): (ImageButton, Frame)
 		local Checker = GetAsset("Checker")
 		local Swatch: ImageButton = Make("ImageButton", {
@@ -2410,7 +2447,6 @@ do
 		return Swatch, SwatchFill
 	end
 
-	-- builds the HSV + alpha popup for a swatch and wires it up; returns the picker
 	AttachColorPicker = function(
 		Swatch: ImageButton,
 		SwatchFill: Frame,
@@ -2426,7 +2462,6 @@ do
 		local Gap = 8
 		local AreaSize = Inner - (BarWidth + Gap)
 
-		-- layout: SV square with the hue bar on its right, alpha bar across the bottom
 		local Picker: Frame = Make("Frame", {
 			Name = "Picker",
 			BackgroundTransparency = 1,
@@ -2435,7 +2470,6 @@ do
 			Parent = Popup.Body,
 		})
 
-		-- saturation / value area: hue base, white fade left->right, black fade top->bottom
 		local Area: TextButton = Make("TextButton", {
 			Name = "SV",
 			AutoButtonColor = false,
@@ -2484,7 +2518,6 @@ do
 		Corner(AreaCursor, 4)
 		Make("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1.5, Parent = AreaCursor })
 
-		-- bars share a handle style
 		local function Bar(BarName: string, Position: UDim2, Size: UDim2): TextButton
 			local Object: TextButton = Make("TextButton", {
 				Name = BarName,
@@ -2524,7 +2557,6 @@ do
 		Make("UIGradient", { Rotation = 90, Color = ColorSequence.new(HueKeys), Parent = HueBar })
 		local HueHandle = Handle(HueBar, false)
 
-		-- alpha bar: checker backdrop with the current colour fading in left -> right
 		local AlphaBar = Bar("Alpha", UDim2.fromOffset(0, AreaSize + Gap), UDim2.fromOffset(Inner, BarWidth))
 		AlphaBar.BackgroundColor3 = Colors.Window
 		if Checker then
@@ -2549,7 +2581,6 @@ do
 		Make("UIGradient", { Transparency = NumberSequence.new(1, 0), Parent = AlphaFill })
 		local AlphaHandle = Handle(AlphaBar, true)
 
-		-- state ---------------------------------------------------------------
 		local Start = Default or Color3.new(1, 1, 1)
 		local Hue, Saturation, Value = Start:ToHSV()
 		local Picker_ = {
@@ -2609,8 +2640,6 @@ do
 		return Picker_
 	end
 
-	-- Groupbox:ColorPicker("Name", Default?, Callback?, DefaultAlpha?) -> picker with :Set(Color, Alpha?)
-	-- the swatch matches a toggle switch exactly; clicking opens an HSV + alpha popup
 	function GroupboxMethods.ColorPicker(
 		self: Groupbox,
 		Name: string,
@@ -2653,7 +2682,6 @@ do
 		Suffix: string?,
 	}
 
-	-- Groupbox:Slider("Name", { Min, Max, Default, Increment, Suffix }, Callback?) -> slider with :Set(Value)
 	function GroupboxMethods.Slider(self: Groupbox, Name: string, Options: SliderOptions?, Callback: ((number) -> ())?)
 		self.Elements += 1
 		local Config = Options or {}
@@ -2697,7 +2725,6 @@ do
 			Parent = Row,
 		})
 
-		-- invisible hit area makes the thin track easy to grab
 		local Hit: TextButton = Make("TextButton", {
 			Name = "Hit",
 			AutoButtonColor = false,
@@ -2770,7 +2797,6 @@ do
 			Slider:Set(Min + (Max - Min) * Alpha)
 		end
 
-		-- dragging: listeners only exist while the mouse is held
 		Hit.InputBegan:Connect(function(Input: InputObject)
 			local Type = Input.UserInputType
 			if Type ~= Enum.UserInputType.MouseButton1 and Type ~= Enum.UserInputType.Touch then
@@ -2809,8 +2835,6 @@ do
 		return Slider
 	end
 
-	-- groupbox header pattern: fine diagonal stripes tiled across the whole header,
-	-- brightest on the right and softening toward the title
 	local HeaderPatternImage: string? = nil
 	local HeaderPatternLoaded = false
 
@@ -2823,8 +2847,6 @@ do
 			return
 		end
 
-		-- clip frame keeps the pattern above the divider; the image is taller than the
-		-- header so its rounded bottom corners are clipped and only the top ones show
 		local Clip: Frame = Make("Frame", {
 			Name = "Pattern",
 			BackgroundTransparency = 1,
@@ -2858,7 +2880,6 @@ do
 	local TabMethods = {}
 	TabMethods.__index = TabMethods
 
-	-- Tab:Groupbox("Name", "Left" | "Right") -> groupbox whose .Body holds elements
 	function TabMethods.Groupbox(self: Tab, Name: string, Side: string?): Groupbox
 		local Column = self.Columns[Side or "Left"] or self.Columns.Left
 
@@ -2868,10 +2889,11 @@ do
 			BorderSizePixel = 0,
 			Size = UDim2.fromScale(1, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
+			ClipsDescendants = true,
 			LayoutOrder = #self.Groupboxes + 1,
 			Parent = Column,
 		})
-		PanelStyle(Box, Layout.TabRadius)
+		PanelStyle(Box, Layout.PanelRadius)
 
 		Make("TextLabel", {
 			Name = "Title",
@@ -2930,7 +2952,6 @@ do
 		return Groupbox
 	end
 
-	-- Window:Tab("Name", Icon?) -> Icon is an asset key; defaults to "TabIcon" .. Name if one exists
 	function Library.Tab(self, Name: string, IconKey: string?): Tab
 		local Index = #self.Tabs + 1
 
@@ -2945,7 +2966,6 @@ do
 			Parent = self.TabList,
 		})
 
-		-- faint pill that previews the selector on hover
 		local Hover: Frame = Make("Frame", {
 			Name = "Hover",
 			Size = UDim2.fromScale(1, 1),
@@ -2965,7 +2985,6 @@ do
 		if IconImage then
 			local IconCenter = UDim2.new(0, 8 + TabIconSize / 2, 0.5, 0)
 
-			-- soft halo behind the icon, faded in on hover/selection
 			if GlowImage then
 				Glow = Make("ImageLabel", {
 					Name = "Glow",
@@ -2990,7 +3009,6 @@ do
 				ImageColor3 = Colors.SubText,
 				Parent = Button,
 			})
-			-- chrome sheen across the icon
 			Make("UIGradient", {
 				Rotation = 90,
 				Color = ColorSequence.new({
@@ -3016,7 +3034,6 @@ do
 			Parent = Button,
 		})
 
-		-- active-only text effect: faint soft glow around the glyphs + light chrome sheen
 		local TextGlow: UIStroke = Make("UIStroke", {
 			Color = Colors.Text,
 			Thickness = 2,
@@ -3030,7 +3047,6 @@ do
 			Parent = Label,
 		})
 
-		-- page = fade group + scrolling container for elements
 		local Page: CanvasGroup = Make("CanvasGroup", {
 			Name = Name,
 			BackgroundTransparency = 1,
@@ -3041,35 +3057,36 @@ do
 			Parent = self.Content,
 		})
 
-		local Container: ScrollingFrame = Make("ScrollingFrame", {
+		local Container: Frame = Make("Frame", {
 			Name = "Container",
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
 			Size = UDim2.fromScale(1, 1),
-			CanvasSize = UDim2.new(),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			ScrollBarThickness = 2,
-			ScrollBarImageColor3 = Colors.SubText,
 			Parent = Page,
 		})
-		-- two columns that groupboxes stack into, inset from every edge by ColumnGap
-		-- (explicit offsets: a ScrollingFrame's UIPadding doesn't shrink scale-sized children)
-		local function Column(ColumnName: string, X: number): Frame
-			local Object: Frame = Make("Frame", {
+		local function Column(ColumnName: string, X: number): ScrollingFrame
+			local Object: ScrollingFrame = Make("ScrollingFrame", {
 				Name = ColumnName,
 				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				Active = true,
 				Position = UDim2.new(X, if X > 0 then ColumnGap / 2 else ColumnGap, 0, ColumnGap),
-				Size = UDim2.new(0.5, -ColumnGap * 1.5, 0, 0),
-				AutomaticSize = Enum.AutomaticSize.Y,
+				Size = UDim2.new(0.5, -ColumnGap * 1.5, 1, -ColumnGap * 2),
+				CanvasSize = UDim2.new(),
+				AutomaticCanvasSize = Enum.AutomaticSize.Y,
+				ScrollingDirection = Enum.ScrollingDirection.Y,
+				ElasticBehavior = Enum.ElasticBehavior.Never,
+				ScrollBarThickness = 2,
+				ScrollBarImageColor3 = Colors.SubText,
 				Parent = Container,
 			})
-			-- bottom breathing room so the last groupbox never sits on the edge when scrolled
 			Make("UIPadding", { PaddingBottom = UDim.new(0, ColumnGap), Parent = Object })
 			Make("UIListLayout", {
 				Padding = UDim.new(0, ColumnGap),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 				Parent = Object,
 			})
+			RegisterPageScroll(Object)
 			return Object
 		end
 
@@ -3105,7 +3122,6 @@ do
 			end
 		end)
 		Button.Activated:Connect(function()
-			-- the sliding selector takes over from the hover pill
 			Tween(Hover, FastTween, { BackgroundTransparency = 1 })
 			self:SelectTab(Tab)
 		end)
@@ -3117,8 +3133,6 @@ do
 		return Tab
 	end
 
-	-- overlays (watermark, keybind list) live in their own ScreenGui so they stay
-	-- visible while the menu is hidden
 	local function OverlayGui(self): ScreenGui
 		if not self.Overlay then
 			self.Overlay = Make("ScreenGui", {
@@ -3133,8 +3147,6 @@ do
 		return self.Overlay
 	end
 
-	-- overlay windows share the main window's look: a dark rounded frame with the same
-	-- diagonal glare, holding stacked panel containers (same colour, sheen and edge light)
 	local OverlayGap = 6
 
 	local function OverlayFrame(Name: string, Parent: Instance): Frame
@@ -3184,7 +3196,6 @@ do
 		return Container
 	end
 
-	-- drag any overlay panel by itself
 	local function MakeDraggable(self, Panel: GuiObject)
 		Panel.Active = true
 		table.insert(self.Connections, Panel.InputBegan:Connect(function(Input: InputObject)
@@ -3209,7 +3220,6 @@ do
 		end))
 	end
 
-	-- Window:SetWatermark(Enabled): logo + "Spectral | name | fps | ping | time" in the top right
 	function Library.SetWatermark(self, Enabled: boolean)
 		if not self.Watermark then
 			local Frame = OverlayFrame("Watermark", OverlayGui(self))
@@ -3284,8 +3294,6 @@ do
 
 	local KeybindListWidth = 200
 
-	-- Window:SetKeybindList(Enabled): header container with a centred title, then a
-	-- container listing every keybind (name on the left, state on the right)
 	function Library.SetKeybindList(self, Enabled: boolean)
 		if not self.KeybindList then
 			local Frame = OverlayFrame("Keybinds", OverlayGui(self))
@@ -3373,7 +3381,6 @@ do
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				Parent = Row,
 			})
-			-- active: what it's doing ([Held] / [Toggled] / [Always]); idle: its key
 			Make("TextLabel", {
 				Name = "State",
 				BackgroundTransparency = 1,
@@ -3390,7 +3397,6 @@ do
 		end
 	end
 
-	-- configs: spectralscripts/games/<Game>/<Name>.json
 	local function SafeName(Name: string): string
 		return (Name:gsub("[^%w%s%-_]", ""):gsub("^%s+", ""):gsub("%s+$", ""))
 	end
@@ -3445,7 +3451,6 @@ do
 		return true
 	end
 
-	-- Create only writes a new config; it won't overwrite an existing one
 	function Library.CreateConfig(self, Name: string): (boolean, string?)
 		local Path = ConfigPath(self, Name)
 		if not Path then
@@ -3484,8 +3489,6 @@ do
 		return true
 	end
 
-	-- Window:SettingsTab(GameName) -> builds the Settings tab:
-	-- left: config list | right: config name + Create/Save/Load/Refresh/Delete, then menu options
 	function Library.SettingsTab(self, Game: string)
 		self:SetConfigFolder(Game)
 		local Tab = self:Tab("Settings")
